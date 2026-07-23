@@ -1,0 +1,32 @@
+services:
+  api:
+    environment:
+      NODE_ENV: production
+      TRUST_PROXY: "true"
+      ENABLE_SWAGGER: "false"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  nginx:
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      TLS_CERT_PATH: /etc/nginx/certs/fullchain.pem
+      TLS_KEY_PATH: /etc/nginx/certs/privkey.pem
+      NGINX_ENVSUBST_FILTER: TLS_CERT_PATH|TLS_KEY_PATH
+    volumes:
+      - ../nginx/nginx.production.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${TLS_CERTS_DIR:?Set TLS_CERTS_DIR to the directory containing fullchain.pem and privkey.pem}:/etc/nginx/certs:ro
+      - ${ACME_CHALLENGE_DIR:-./certbot}:/var/www/certbot:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE

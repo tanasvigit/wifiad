@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+.turbo/
+dist/
+.next/
+coverage/
+*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Tooling and operating systems
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/
+
+# Local services
+data/
+minio/

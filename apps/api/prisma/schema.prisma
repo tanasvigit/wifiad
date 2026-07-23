@@ -1,0 +1,569 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MembershipScope {
+  ORGANIZATION
+  LOCATION
+}
+
+enum OtpPurpose {
+  GUEST_ACCESS
+  ADMIN_LOGIN
+}
+
+enum OtpStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  LOCKED
+  CANCELLED
+}
+
+enum SessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum AdvertisementMediaType {
+  VIDEO
+  IMAGE
+}
+
+enum AdvertisementStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  ARCHIVED
+}
+
+enum PlaybackStatus {
+  STARTED
+  COMPLETED
+  ABANDONED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  ACCESS_DENIED
+  SECURITY_EVENT
+}
+
+enum RouterType {
+  MIKROTIK
+  CISCO
+  UNIFI
+  ARUBA
+  OPENWRT
+  RADIUS
+  EXTERNAL_API
+}
+
+enum RouterStatus {
+  ACTIVE
+  INACTIVE
+  ERROR
+}
+
+model Organization {
+  id           String         @id @default(uuid()) @db.Uuid
+  slug         String         @unique @db.VarChar(100)
+  name         String         @db.VarChar(200)
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  deletedAt    DateTime?      @map("deleted_at")
+  createdById  String?        @db.Uuid @map("created_by")
+  updatedById  String?        @db.Uuid @map("updated_by")
+  locations    Location[]
+  memberships  Membership[]
+  guestUsers   GuestUser[]
+  auditLogs    AuditLog[]
+  apiKeys      ApiKey[]
+  advertisements Advertisement[]
+  campaigns     Campaign[]
+
+  @@index([deletedAt, isActive])
+  @@map("organizations")
+}
+
+model Location {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid @map("organization_id")
+  code           String       @db.VarChar(100)
+  name           String       @db.VarChar(200)
+  timezone       String       @default("UTC") @db.VarChar(100)
+  /// Max seconds of ads shown in one watch cycle (no skips within the cycle).
+  adSlotSeconds  Int          @default(30) @map("ad_slot_seconds")
+  /// Wi-Fi access length between ad cycles (admin-configurable interval).
+  sessionIntervalSeconds Int  @default(120) @map("session_interval_seconds")
+  address        Json?
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  createdById    String?      @db.Uuid @map("created_by")
+  updatedById    String?      @db.Uuid @map("updated_by")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  branding       Branding?
+  routers        Router[]
+  memberships    Membership[]
+  advertisements LocationAdvertisement[]
+  sessions       NetworkSession[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, deletedAt, isActive])
+  @@map("locations")
+}
+
+model Branding {
+  id          String   @id @default(uuid()) @db.Uuid
+  locationId  String   @unique @db.Uuid @map("location_id")
+  logoKey     String?  @db.VarChar(500) @map("logo_key")
+  theme       Json     @default("{}")
+  termsUrl    String?  @db.VarChar(2048) @map("terms_url")
+  privacyUrl  String?  @db.VarChar(2048) @map("privacy_url")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdById String?  @db.Uuid @map("created_by")
+  updatedById String?  @db.Uuid @map("updated_by")
+  location    Location @relation(fields: [locationId], references: [id])
+
+  @@map("brandings")
+}
+
+model AdminUser {
+  id            String            @id @default(uuid()) @db.Uuid
+  email         String            @unique @db.VarChar(320)
+  passwordHash  String?           @map("password_hash")
+  displayName   String            @db.VarChar(200) @map("display_name")
+  mobile        String?           @unique @db.VarChar(32)
+  isActive      Boolean           @default(true) @map("is_active")
+  lastLoginAt   DateTime?         @map("last_login_at")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+  deletedAt     DateTime?         @map("deleted_at")
+  createdById   String?           @db.Uuid @map("created_by")
+  updatedById   String?           @db.Uuid @map("updated_by")
+  memberships   Membership[]
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]        @relation("AuditActor")
+
+  @@index([deletedAt, isActive])
+  @@map("admin_users")
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique @db.VarChar(100)
+  name        String           @db.VarChar(100)
+  description String?          @db.VarChar(500)
+  isSystem    Boolean          @default(false) @map("is_system")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  deletedAt   DateTime?        @map("deleted_at")
+  createdById String?          @db.Uuid @map("created_by")
+  updatedById String?          @db.Uuid @map("updated_by")
+  memberships Membership[]
+  permissions RolePermission[]
+
+  @@index([deletedAt])
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique @db.VarChar(150)
+  description String?          @db.VarChar(500)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  deletedAt   DateTime?        @map("deleted_at")
+  createdById String?          @db.Uuid @map("created_by")
+  updatedById String?          @db.Uuid @map("updated_by")
+  roles       RolePermission[]
+
+  @@index([deletedAt])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid @map("role_id")
+  permissionId String     @db.Uuid @map("permission_id")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Membership {
+  id             String          @id @default(uuid()) @db.Uuid
+  adminUserId    String          @db.Uuid @map("admin_user_id")
+  organizationId String          @db.Uuid @map("organization_id")
+  locationId     String?         @db.Uuid @map("location_id")
+  roleId         String          @db.Uuid @map("role_id")
+  scope          MembershipScope
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  deletedAt      DateTime?       @map("deleted_at")
+  createdById    String?         @db.Uuid @map("created_by")
+  updatedById    String?         @db.Uuid @map("updated_by")
+  adminUser      AdminUser       @relation(fields: [adminUserId], references: [id])
+  organization   Organization    @relation(fields: [organizationId], references: [id])
+  location       Location?       @relation(fields: [locationId], references: [id])
+  role           Role            @relation(fields: [roleId], references: [id])
+  refreshTokens  RefreshToken[]
+
+  @@unique([adminUserId, organizationId, locationId, roleId])
+  @@index([organizationId, locationId, deletedAt])
+  @@map("memberships")
+}
+
+model GuestUser {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid @map("organization_id")
+  mobile         String       @db.VarChar(32)
+  name           String?      @db.VarChar(200)
+  email          String?      @db.VarChar(320)
+  gender         String?      @db.VarChar(32)
+  birthDate      DateTime?    @db.Date
+  isBlocked      Boolean      @default(false) @map("is_blocked")
+  blockedAt      DateTime?    @map("blocked_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  createdById    String?      @db.Uuid @map("created_by")
+  updatedById    String?      @db.Uuid @map("updated_by")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  devices        GuestDevice[]
+  loginEvents    LoginEvent[]
+  sessions       NetworkSession[]
+  playbacks      AdPlayback[]
+  pushSubscriptions PushSubscription[]
+
+  @@unique([organizationId, mobile])
+  @@index([organizationId, deletedAt, isBlocked])
+  @@map("guest_users")
+}
+
+model GuestDevice {
+  id             String    @id @default(uuid()) @db.Uuid
+  guestUserId    String    @db.Uuid @map("guest_user_id")
+  macAddress     String?   @db.VarChar(32) @map("mac_address")
+  fingerprint    String?   @db.VarChar(255)
+  lastIpAddress  String?   @db.Inet @map("last_ip_address")
+  userAgent      String?   @db.VarChar(1000) @map("user_agent")
+  firstSeenAt    DateTime  @default(now()) @map("first_seen_at")
+  lastSeenAt     DateTime  @default(now()) @map("last_seen_at")
+  /// Index into the location playlist for the next rotation batch.
+  playlistCursor Int       @default(0) @map("playlist_cursor")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+  createdById    String?   @db.Uuid @map("created_by")
+  updatedById    String?   @db.Uuid @map("updated_by")
+  guestUser      GuestUser @relation(fields: [guestUserId], references: [id])
+  sessions       NetworkSession[]
+  pushSubscriptions PushSubscription[]
+
+  @@index([macAddress])
+  @@index([fingerprint])
+  @@map("guest_devices")
+}
+
+model OtpChallenge {
+  id             String     @id @default(uuid()) @db.Uuid
+  purpose        OtpPurpose
+  mobile         String     @db.VarChar(32)
+  codeHash       String     @map("code_hash")
+  status         OtpStatus  @default(PENDING)
+  expiresAt      DateTime   @map("expires_at")
+  resendAvailableAt DateTime @map("resend_available_at")
+  attemptCount   Int        @default(0) @map("attempt_count")
+  maxAttempts    Int        @default(5) @map("max_attempts")
+  ipAddress      String?    @db.Inet @map("ip_address")
+  deviceFingerprint String? @db.VarChar(255) @map("device_fingerprint")
+  metadata       Json       @default("{}")
+  verifiedAt     DateTime?  @map("verified_at")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  deletedAt      DateTime?  @map("deleted_at")
+  createdById    String?    @db.Uuid @map("created_by")
+  updatedById    String?    @db.Uuid @map("updated_by")
+  attempts       OtpAttempt[]
+
+  @@index([mobile, purpose, status, expiresAt])
+  @@index([expiresAt])
+  @@map("otp_challenges")
+}
+
+model OtpAttempt {
+  id          String       @id @default(uuid()) @db.Uuid
+  challengeId String       @db.Uuid @map("challenge_id")
+  succeeded   Boolean
+  ipAddress   String?      @db.Inet @map("ip_address")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  challenge   OtpChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@index([challengeId, createdAt])
+  @@map("otp_attempts")
+}
+
+model RefreshToken {
+  id          String        @id @default(uuid()) @db.Uuid
+  adminUserId String        @db.Uuid @map("admin_user_id")
+  membershipId String       @db.Uuid @map("membership_id")
+  familyId    String        @db.Uuid @map("family_id")
+  tokenHash   String        @unique @map("token_hash")
+  expiresAt   DateTime      @map("expires_at")
+  revokedAt   DateTime?     @map("revoked_at")
+  replacedById String?      @unique @db.Uuid @map("replaced_by_id")
+  ipAddress   String?       @db.Inet @map("ip_address")
+  userAgent   String?       @db.VarChar(1000) @map("user_agent")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+  deletedAt   DateTime?     @map("deleted_at")
+  adminUser   AdminUser     @relation(fields: [adminUserId], references: [id])
+  membership  Membership    @relation(fields: [membershipId], references: [id])
+
+  @@index([adminUserId, familyId, revokedAt])
+  @@index([membershipId, revokedAt])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model LoginEvent {
+  id          String     @id @default(uuid()) @db.Uuid
+  guestUserId String?    @db.Uuid @map("guest_user_id")
+  eventType   String     @db.VarChar(100) @map("event_type")
+  ipAddress   String?    @db.Inet @map("ip_address")
+  userAgent   String?    @db.VarChar(1000) @map("user_agent")
+  metadata    Json       @default("{}")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  guestUser   GuestUser? @relation(fields: [guestUserId], references: [id])
+
+  @@index([guestUserId, createdAt])
+  @@map("login_events")
+}
+
+model Router {
+  id             String       @id @default(uuid()) @db.Uuid
+  locationId     String       @db.Uuid @map("location_id")
+  type           RouterType
+  name           String       @db.VarChar(200)
+  endpoint       String       @db.VarChar(2048)
+  encryptedConfig Bytes       @map("encrypted_config")
+  status         RouterStatus @default(INACTIVE)
+  lastCheckedAt  DateTime?    @map("last_checked_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  createdById    String?      @db.Uuid @map("created_by")
+  updatedById    String?      @db.Uuid @map("updated_by")
+  location       Location     @relation(fields: [locationId], references: [id])
+  sessions       NetworkSession[]
+
+  @@index([locationId, deletedAt, status])
+  @@map("routers")
+}
+
+model Campaign {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid @map("organization_id")
+  name           String          @db.VarChar(200)
+  startsAt       DateTime?       @map("starts_at")
+  endsAt         DateTime?       @map("ends_at")
+  isActive       Boolean         @default(true) @map("is_active")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  deletedAt      DateTime?       @map("deleted_at")
+  createdById    String?         @db.Uuid @map("created_by")
+  updatedById    String?         @db.Uuid @map("updated_by")
+  organization   Organization    @relation(fields: [organizationId], references: [id])
+  advertisements Advertisement[]
+
+  @@index([organizationId, isActive, startsAt, endsAt])
+  @@map("campaigns")
+}
+
+model Advertisement {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  organizationId       String                 @db.Uuid @map("organization_id")
+  campaignId           String?                @db.Uuid @map("campaign_id")
+  name                 String                 @db.VarChar(200)
+  mediaType            AdvertisementMediaType @map("media_type")
+  mediaUrl             String                 @db.VarChar(2048) @map("media_url")
+  mediaKey             String?                @db.VarChar(1024) @map("media_key")
+  mimeType             String?                @db.VarChar(255) @map("mime_type")
+  sizeBytes            Int?                   @map("size_bytes")
+  checksum             String?                @db.VarChar(128)
+  durationSeconds      Int                    @map("duration_seconds")
+  minCompletionPercent Int                    @default(100) @map("min_completion_percent")
+  status               AdvertisementStatus    @default(DRAFT)
+  approvedAt           DateTime?              @map("approved_at")
+  approvedById         String?                @db.Uuid @map("approved_by")
+  rejectionReason      String?                @db.VarChar(1000) @map("rejection_reason")
+  startsAt             DateTime?              @map("starts_at")
+  endsAt               DateTime?              @map("ends_at")
+  createdAt            DateTime               @default(now()) @map("created_at")
+  updatedAt            DateTime               @updatedAt @map("updated_at")
+  deletedAt            DateTime?              @map("deleted_at")
+  createdById          String?                @db.Uuid @map("created_by")
+  updatedById          String?                @db.Uuid @map("updated_by")
+  organization         Organization           @relation(fields: [organizationId], references: [id])
+  campaign             Campaign?              @relation(fields: [campaignId], references: [id])
+  locations            LocationAdvertisement[]
+  playbacks            AdPlayback[]
+
+  @@index([organizationId, status, startsAt, endsAt, deletedAt])
+  @@index([campaignId, status])
+  @@map("advertisements")
+}
+
+model LocationAdvertisement {
+  id              String        @id @default(uuid()) @db.Uuid
+  locationId      String        @db.Uuid @map("location_id")
+  advertisementId String        @db.Uuid @map("advertisement_id")
+  priority        Int           @default(0)
+  isActive        Boolean       @default(true) @map("is_active")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  location        Location      @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  advertisement   Advertisement @relation(fields: [advertisementId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, advertisementId])
+  @@index([locationId, isActive, priority])
+  @@map("location_advertisements")
+}
+
+model NetworkSession {
+  id                 String        @id @default(uuid()) @db.Uuid
+  guestUserId        String        @db.Uuid @map("guest_user_id")
+  guestDeviceId      String        @db.Uuid @map("guest_device_id")
+  locationId         String        @db.Uuid @map("location_id")
+  routerId           String?       @db.Uuid @map("router_id")
+  macAddress         String        @db.VarChar(32) @map("mac_address")
+  status             SessionStatus @default(ACTIVE)
+  grantedAt          DateTime      @default(now()) @map("granted_at")
+  lastSeenAt         DateTime      @default(now()) @map("last_seen_at")
+  expiresAt          DateTime      @map("expires_at")
+  revokedAt          DateTime?     @map("revoked_at")
+  reminderSentAt     DateTime?     @map("reminder_sent_at")
+  simulated          Boolean       @default(true)
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+  guestUser          GuestUser     @relation(fields: [guestUserId], references: [id])
+  guestDevice        GuestDevice   @relation(fields: [guestDeviceId], references: [id])
+  location           Location      @relation(fields: [locationId], references: [id])
+  router             Router?       @relation(fields: [routerId], references: [id])
+  playbacks          AdPlayback[]
+
+  @@index([locationId, status, expiresAt])
+  @@index([guestUserId, createdAt])
+  @@index([macAddress, status, expiresAt])
+  @@index([status, lastSeenAt])
+  @@map("network_sessions")
+}
+
+model AdPlayback {
+  id               String         @id @default(uuid()) @db.Uuid
+  networkSessionId String?        @db.Uuid @map("network_session_id")
+  advertisementId  String         @db.Uuid @map("advertisement_id")
+  guestUserId      String         @db.Uuid @map("guest_user_id")
+  status           PlaybackStatus @default(STARTED)
+  watchedSeconds   Int            @default(0) @map("watched_seconds")
+  percentComplete  Int            @default(0) @map("percent_complete")
+  clicked          Boolean        @default(false)
+  clickedAt        DateTime?      @map("clicked_at")
+  startedAt        DateTime       @default(now()) @map("started_at")
+  completedAt      DateTime?      @map("completed_at")
+  expiresAt        DateTime       @map("expires_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+  networkSession   NetworkSession? @relation(fields: [networkSessionId], references: [id])
+  advertisement    Advertisement  @relation(fields: [advertisementId], references: [id])
+  guestUser        GuestUser      @relation(fields: [guestUserId], references: [id])
+
+  @@index([networkSessionId, advertisementId])
+  @@index([guestUserId, createdAt])
+  @@index([advertisementId, clicked])
+  @@map("ad_playbacks")
+}
+
+model ApiKey {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid @map("organization_id")
+  name           String       @db.VarChar(200)
+  keyPrefix      String       @db.VarChar(12) @map("key_prefix")
+  keyHash        String       @unique @map("key_hash")
+  scopes         String[]
+  lastUsedAt     DateTime?    @map("last_used_at")
+  expiresAt      DateTime?    @map("expires_at")
+  revokedAt      DateTime?    @map("revoked_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  createdById    String?      @db.Uuid @map("created_by")
+  updatedById    String?      @db.Uuid @map("updated_by")
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, revokedAt, expiresAt])
+  @@map("api_keys")
+}
+
+model AuditLog {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String?      @db.Uuid @map("organization_id")
+  actorId        String?      @db.Uuid @map("actor_id")
+  action         AuditAction
+  module         String       @db.VarChar(100)
+  entityType     String       @db.VarChar(100) @map("entity_type")
+  entityId       String?      @db.Uuid @map("entity_id")
+  oldValue       Json?        @map("old_value")
+  newValue       Json?        @map("new_value")
+  ipAddress      String?      @db.Inet @map("ip_address")
+  userAgent      String?      @db.VarChar(1000) @map("user_agent")
+  correlationId  String?      @db.Uuid @map("correlation_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  actor          AdminUser?   @relation("AuditActor", fields: [actorId], references: [id])
+
+  @@index([organizationId, module, createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
+
+model PushSubscription {
+  id            String      @id @default(uuid()) @db.Uuid
+  guestUserId   String      @db.Uuid @map("guest_user_id")
+  guestDeviceId String      @db.Uuid @map("guest_device_id")
+  endpoint      String      @unique @db.VarChar(2048)
+  p256dh        String      @db.VarChar(512)
+  auth          String      @db.VarChar(512)
+  userAgent     String?     @db.VarChar(1000) @map("user_agent")
+  isActive      Boolean     @default(true) @map("is_active")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+  deletedAt     DateTime?   @map("deleted_at")
+  guestUser     GuestUser   @relation(fields: [guestUserId], references: [id], onDelete: Cascade)
+  guestDevice   GuestDevice @relation(fields: [guestDeviceId], references: [id], onDelete: Cascade)
+
+  @@index([guestUserId, guestDeviceId, isActive])
+  @@index([isActive, deletedAt])
+  @@map("push_subscriptions")
+}

@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+.turbo
+.next
+**/.next
+dist
+**/dist
+coverage
+.git
+.env
+data
+minio
